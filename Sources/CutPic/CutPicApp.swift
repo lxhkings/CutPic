@@ -4,8 +4,9 @@ import SwiftUI
 struct CutPicApp: App {
     var body: some Scene {
         WindowGroup {
-            Text("CutPic")
-                .frame(width: 900, height: 600)
+            ContentView()
         }
+        .windowResizability(.contentMinSize)
+        .defaultSize(width: 1000, height: 700)
     }
 }
