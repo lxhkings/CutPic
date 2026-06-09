@@ -18,6 +18,19 @@ final class AppState {
     var exportCompleteMessage: String?
     var detectionMessage: String?
 
+    // 记录每个模式的上次参数,切换模式时恢复
+    var savedRowColRows: Int = 3
+    var savedRowColCols: Int = 3
+    var savedPixelTileW: Int = 256
+    var savedPixelTileH: Int = 256
+
+    var currentModeType: Int {
+        switch params.mode {
+        case .rowCol: return 0
+        case .pixelSize: return 1
+        }
+    }
+
     // MARK: - 图片加载
 
     func loadImage(from url: URL) {
@@ -88,12 +101,11 @@ final class AppState {
         detectionMessage = nil
 
         if let result = GapDetector.detect(cgImage: cgImage, tolerance: tolerance) {
+            savedRowColRows = result.rows
+            savedRowColCols = result.cols
             params.margin = result.margin
             params.spacing = result.spacing
-
-            if case .rowCol = params.mode {
-                params.mode = .rowCol(rows: result.rows, cols: result.cols)
-            }
+            params.mode = .rowCol(rows: result.rows, cols: result.cols)
 
             detectionMessage = "已检测: \(result.rows) 行 × \(result.cols) 列, margin=\(result.margin), spacing=\(result.spacing)"
         } else {

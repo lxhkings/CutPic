@@ -2,6 +2,7 @@ import SwiftUI
 
 struct ParameterPanel: View {
     @Bindable var appState: AppState
+    @State private var modeType: Int = 0  // 0=rowCol, 1=pixelSize
 
     var body: some View {
         ScrollView {
@@ -20,12 +21,22 @@ struct ParameterPanel: View {
 
                 // 模式切换
                 GroupBox("网格模式") {
-                    Picker("模式", selection: $appState.params.mode) {
-                        Text("N × M 行列").tag(GridMode.rowCol(rows: 3, cols: 3))
-                        Text("像素尺寸").tag(GridMode.pixelSize(tileW: 256, tileH: 256))
+                    Picker("模式", selection: $modeType) {
+                        Text("N × M 行列").tag(0)
+                        Text("像素尺寸").tag(1)
                     }
                     .pickerStyle(.segmented)
                     .labelsHidden()
+                    .onChange(of: modeType) { _, newType in
+                        if newType == 0 {
+                            appState.params.mode = .rowCol(rows: appState.savedRowColRows, cols: appState.savedRowColCols)
+                        } else {
+                            appState.params.mode = .pixelSize(tileW: appState.savedPixelTileW, tileH: appState.savedPixelTileH)
+                        }
+                    }
+                    .onAppear {
+                        modeType = appState.currentModeType
+                    }
 
                     switch appState.params.mode {
                     case .rowCol:
@@ -51,6 +62,7 @@ struct ParameterPanel: View {
                     HStack {
                         Button("自动检测") {
                             appState.detectGaps()
+                            modeType = 0  // 同步 Picker
                         }
                         .disabled(appState.cgImage == nil)
 
@@ -125,14 +137,15 @@ struct ParameterPanel: View {
         }
     }
 
-    // GridMode 绑定解包
+    // GridMode 绑定 — 修改时同步保存到 AppState
     private var rowsBinding: Binding<Int> {
         Binding(
             get: {
                 if case .rowCol(let r, _) = appState.params.mode { return r }
-                return 1
+                return appState.savedRowColRows
             },
             set: { newR in
+                appState.savedRowColRows = newR
                 if case .rowCol(_, let c) = appState.params.mode {
                     appState.params.mode = .rowCol(rows: newR, cols: c)
                 }
@@ -144,9 +157,10 @@ struct ParameterPanel: View {
         Binding(
             get: {
                 if case .rowCol(_, let c) = appState.params.mode { return c }
-                return 1
+                return appState.savedRowColCols
             },
             set: { newC in
+                appState.savedRowColCols = newC
                 if case .rowCol(let r, _) = appState.params.mode {
                     appState.params.mode = .rowCol(rows: r, cols: newC)
                 }
@@ -158,9 +172,10 @@ struct ParameterPanel: View {
         Binding(
             get: {
                 if case .pixelSize(let w, _) = appState.params.mode { return w }
-                return 256
+                return appState.savedPixelTileW
             },
             set: { newW in
+                appState.savedPixelTileW = newW
                 if case .pixelSize(_, let h) = appState.params.mode {
                     appState.params.mode = .pixelSize(tileW: newW, tileH: h)
                 }
@@ -172,9 +187,10 @@ struct ParameterPanel: View {
         Binding(
             get: {
                 if case .pixelSize(_, let h) = appState.params.mode { return h }
-                return 256
+                return appState.savedPixelTileH
             },
             set: { newH in
+                appState.savedPixelTileH = newH
                 if case .pixelSize(let w, _) = appState.params.mode {
                     appState.params.mode = .pixelSize(tileW: w, tileH: newH)
                 }
