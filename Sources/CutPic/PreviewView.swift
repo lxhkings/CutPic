@@ -11,6 +11,7 @@ struct PreviewView: View {
 
     @State private var activeTarget: DragTarget? = nil
     @State private var lastDragDelta: CGFloat = 0
+    @State private var candidates: [(target: DragTarget, dist: CGFloat)] = []
 
     private let hitRadius: CGFloat = 14
 
@@ -62,6 +63,7 @@ struct PreviewView: View {
                     .onEnded { _ in
                         activeTarget = nil
                         lastDragDelta = 0
+                        candidates = []
                     }
             )
         }
@@ -166,22 +168,31 @@ struct PreviewView: View {
         let t = makeTransform(canvasSize: canvasSize)
 
         if activeTarget == nil {
-            let lines = makeGridLines(transform: t)
-            activeTarget = hitTest(point: value.startLocation, lines: lines)
-            lastDragDelta = 0
+            // 首次: 收集所有候选线
+            if candidates.isEmpty {
+                let lines = makeGridLines(transform: t)
+                candidates = allCandidates(point: value.startLocation, lines: lines)
+                lastDragDelta = 0
+            }
+
+            // 累积拖拽量,等方向信号足够时选线
+            let dx = abs(value.translation.width)
+            let dy = abs(value.translation.height)
+            if dx < 3 && dy < 3 { return }  // 还没定方向
+
+            let preferHorizontal = dy >= dx
+            let hCandidates = candidates.filter { isHorizontalTarget($0.target) }
+            let vCandidates = candidates.filter { !isHorizontalTarget($0.target) }
+
+            activeTarget = preferHorizontal
+                ? (hCandidates.first?.target ?? vCandidates.first?.target)
+                : (vCandidates.first?.target ?? hCandidates.first?.target)
         }
 
         guard let target = activeTarget else { return }
 
-        let isHorizontal: Bool
-        switch target {
-        case .marginTop, .marginBottom, .hSpacing:
-            isHorizontal = true
-        case .marginLeft, .marginRight, .vSpacing:
-            isHorizontal = false
-        }
-
-        let rawDelta = isHorizontal
+        let isH = isHorizontalTarget(target)
+        let rawDelta = isH
             ? value.translation.height / t.scale
             : value.translation.width / t.scale
 
@@ -192,17 +203,18 @@ struct PreviewView: View {
         }
     }
 
-    private func hitTest(point: CGPoint, lines: [GLine]) -> DragTarget? {
-        var best: (target: DragTarget, dist: CGFloat)? = nil
-        for line in lines {
-            let d = distToLine(point: point, a: line.start, b: line.end)
-            if d < hitRadius {
-                if best == nil || d < best!.dist {
-                    best = (line.target, d)
-                }
-            }
+    private func allCandidates(point: CGPoint, lines: [GLine]) -> [(target: DragTarget, dist: CGFloat)] {
+        lines
+            .map { (target: $0.target, dist: distToLine(point: point, a: $0.start, b: $0.end)) }
+            .filter { $0.dist < hitRadius }
+            .sorted { $0.dist < $1.dist }
+    }
+
+    private func isHorizontalTarget(_ t: DragTarget) -> Bool {
+        switch t {
+        case .marginTop, .marginBottom, .hSpacing: return true
+        case .marginLeft, .marginRight, .vSpacing: return false
         }
-        return best?.target
     }
 
     private func distToLine(point: CGPoint, a: CGPoint, b: CGPoint) -> CGFloat {
