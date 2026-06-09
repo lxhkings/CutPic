@@ -1,0 +1,160 @@
+import SwiftUI
+import Observation
+import AppKit
+
+@MainActor
+@Observable
+final class AppState {
+    var cgImage: CGImage?
+    var imageWidth: Int = 0
+    var imageHeight: Int = 0
+    var params = GridParams() {
+        didSet { updateCropRects() }
+    }
+    var cropRects: [CropRect] = []
+    var tolerance: UInt8 = 8
+    var validationError: String?
+    var errorMessage: String?
+    var exportCompleteMessage: String?
+    var detectionMessage: String?
+
+    // MARK: - 图片加载
+
+    func loadImage(from url: URL) {
+        errorMessage = nil
+        exportCompleteMessage = nil
+        detectionMessage = nil
+        do {
+            let result = try ImageLoader.load(from: url)
+            cgImage = result.cgImage
+            imageWidth = result.width
+            imageHeight = result.height
+            updateCropRects()
+        } catch {
+            errorMessage = error.localizedDescription
+            cgImage = nil
+            imageWidth = 0
+            imageHeight = 0
+            cropRects = []
+        }
+    }
+
+    // MARK: - 裁剪计算
+
+    func updateCropRects() {
+        guard cgImage != nil, imageWidth > 0, imageHeight > 0 else {
+            cropRects = []
+            validationError = nil
+            return
+        }
+
+        validationError = validateParams()
+        if validationError != nil {
+            cropRects = []
+            return
+        }
+
+        cropRects = GridModel.compute(
+            imageWidth: imageWidth,
+            imageHeight: imageHeight,
+            params: params
+        )
+    }
+
+    private func validateParams() -> String? {
+        switch params.mode {
+        case .rowCol(let n, let m):
+            if n <= 0 || m <= 0 {
+                return "行列数必须大于 0"
+            }
+            if n > imageHeight || m > imageWidth {
+                return "行列数超过图片尺寸"
+            }
+        case .pixelSize(let tileW, let tileH):
+            if tileW <= 0 || tileH <= 0 {
+                return "块尺寸必须大于 0"
+            }
+            if tileW > imageWidth || tileH > imageHeight {
+                return "块尺寸超过图片尺寸"
+            }
+        }
+        return nil
+    }
+
+    // MARK: - 自动检测
+
+    func detectGaps() {
+        guard let cgImage else { return }
+        detectionMessage = nil
+
+        if let result = GapDetector.detect(cgImage: cgImage, tolerance: tolerance) {
+            params.margin = result.margin
+            params.spacing = result.spacing
+
+            if case .rowCol = params.mode {
+                params.mode = .rowCol(rows: result.rows, cols: result.cols)
+            }
+
+            detectionMessage = "已检测: \(result.rows) 行 × \(result.cols) 列, margin=\(result.margin), spacing=\(result.spacing)"
+        } else {
+            detectionMessage = "未检测到规律分隔线,请手动设置"
+            params.mode = .rowCol(rows: 1, cols: 1)
+        }
+        updateCropRects()
+    }
+
+    // MARK: - 导出
+
+    func triggerExport() {
+        guard let cgImage, !cropRects.isEmpty else { return }
+        exportCompleteMessage = nil
+        errorMessage = nil
+
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.prompt = "导出到这里"
+        panel.message = "选择导出文件夹"
+
+        guard panel.runModal() == .OK, let dirURL = panel.url else { return }
+
+        let tiles = buildTileExports()
+
+        do {
+            let urls = try Exporter.export(
+                cgImage: cgImage,
+                tiles: tiles,
+                to: dirURL,
+                baseName: "export"
+            )
+            exportCompleteMessage = "已导出 \(urls.count) 块到 \(dirURL.path)"
+            NSWorkspace.shared.open(dirURL)
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func buildTileExports() -> [Exporter.TileExport] {
+        let rows: Int
+        let cols: Int
+        switch params.mode {
+        case .rowCol(let r, let c):
+            rows = r
+            cols = c
+        case .pixelSize:
+            if cropRects.isEmpty { return [] }
+            let uniqueY = Set(cropRects.map { $0.y }).sorted()
+            rows = uniqueY.count
+            cols = cropRects.count / max(rows, 1)
+        }
+
+        var tiles: [Exporter.TileExport] = []
+        for (index, rect) in cropRects.enumerated() {
+            let row = index / max(cols, 1)
+            let col = index % max(cols, 1)
+            tiles.append(Exporter.TileExport(rect: rect, row: row, col: col))
+        }
+        return tiles
+    }
+}
