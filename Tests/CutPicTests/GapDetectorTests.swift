@@ -28,4 +28,24 @@ struct GapDetectorTests {
         let result = GapDetector.detect(cgImage: image, tolerance: 8)
         #expect(result == nil)
     }
+
+    @Test("检测黑色间隙网格图")
+    func detectBlackGaps() {
+        let image = createGridImage(
+            tileW: 100, tileH: 80,
+            gapW: 8, gapH: 8,
+            margin: 10,
+            cols: 3, rows: 2,
+            gapColor: (0, 0, 0)
+        )
+
+        let result = GapDetector.detect(cgImage: image, tolerance: 20)
+
+        #expect(result != nil)
+        let r = result!
+        #expect(r.rows == 2)
+        #expect(r.cols == 3)
+        #expect(r.margin == 10)
+        #expect(r.spacing == 8)
+    }
 }

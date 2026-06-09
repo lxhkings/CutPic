@@ -31,7 +31,8 @@ func createGridImage(
     tileW: Int, tileH: Int,
     gapW: Int, gapH: Int,
     margin: Int,
-    cols: Int, rows: Int
+    cols: Int, rows: Int,
+    gapColor: (r: UInt8, g: UInt8, b: UInt8) = (255, 255, 255)
 ) -> CGImage {
     let imgW = 2 * margin + cols * tileW + (cols - 1) * gapW
     let imgH = 2 * margin + rows * tileH + (rows - 1) * gapH
@@ -39,7 +40,15 @@ func createGridImage(
     let colorSpace = CGColorSpaceCreateDeviceRGB()
     let bytesPerPixel = 4
     let bytesPerRow = bytesPerPixel * imgW
-    var pixels = [UInt8](repeating: 255, count: imgW * imgH * bytesPerPixel)
+    var pixels = [UInt8](repeating: 0, count: imgW * imgH * bytesPerPixel)
+
+    // 填充背景(间隙色)
+    for i in 0..<(imgW * imgH) {
+        pixels[i * 4 + 0] = gapColor.r
+        pixels[i * 4 + 1] = gapColor.g
+        pixels[i * 4 + 2] = gapColor.b
+        pixels[i * 4 + 3] = 255
+    }
 
     // 填充纯色块
     for r in 0..<rows {

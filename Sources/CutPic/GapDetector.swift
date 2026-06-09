@@ -18,12 +18,13 @@ struct GapDetector {
             return nil
         }
 
-        // 确定背景色(取四角像素众数)
-        let bg = detectBackgroundColor(pixels: pixels, width: sampleW, height: sampleH, tolerance: tolerance)
-
-        // 行列扫描
-        let colIsBlank = scanColumns(pixels: pixels, width: sampleW, height: sampleH, bg: bg, tolerance: tolerance)
-        let rowIsBlank = scanRows(pixels: pixels, width: sampleW, height: sampleH, bg: bg, tolerance: tolerance)
+        // 用均匀度检测间隙: 每一列/行独立判断色彩是否均匀
+        let colIsBlank = scanColumnsForUniformity(
+            pixels: pixels, width: sampleW, height: sampleH, tolerance: tolerance
+        )
+        let rowIsBlank = scanRowsForUniformity(
+            pixels: pixels, width: sampleW, height: sampleH, tolerance: tolerance
+        )
 
         // 从 blank 段推断参数(还原到原图坐标)
         guard let colResult = inferFromBlankSegments(
@@ -84,101 +85,122 @@ private func readPixels(cgImage: CGImage, targetWidth: Int, targetHeight: Int) -
     return pixels
 }
 
-// MARK: - 背景色检测
+// MARK: - 均匀度扫描(替代背景色匹配)
 
-private func detectBackgroundColor(
+/// 判断每列是否色彩均匀(间隙列)。不依赖全局背景色,每列独立计算
+private func scanColumnsForUniformity(
     pixels: [UInt8],
     width: Int,
     height: Int,
-    tolerance: UInt8
-) -> (r: UInt8, g: UInt8, b: UInt8) {
-    let corners = [
-        (0, 0),
-        (width - 3, 0),
-        (0, height - 3),
-        (width - 3, height - 3)
-    ]
-    var colorCounts: [String: Int] = [:]
-
-    for (cx, cy) in corners {
-        let sx = max(0, cx)
-        let sy = max(0, cy)
-        for y in sy..<min(height, sy + 3) {
-            for x in sx..<min(width, sx + 3) {
-                let idx = (y * width + x) * 4
-                let key = "\(pixels[idx])_\(pixels[idx+1])_\(pixels[idx+2])"
-                colorCounts[key, default: 0] += 1
-            }
-        }
-    }
-
-    if let dominant = colorCounts.max(by: { $0.value < $1.value }) {
-        let parts = dominant.key.split(separator: "_").compactMap { UInt8($0) }
-        if parts.count == 3 {
-            return (parts[0], parts[1], parts[2])
-        }
-    }
-    return (255, 255, 255)
-}
-
-// MARK: - 行列扫描
-
-private func scanColumns(
-    pixels: [UInt8],
-    width: Int,
-    height: Int,
-    bg: (r: UInt8, g: UInt8, b: UInt8),
     tolerance: UInt8
 ) -> [Bool] {
     var result = [Bool](repeating: false, count: width)
     for x in 0..<width {
-        var blankCount = 0
-        for y in 0..<height {
-            let idx = (y * width + x) * 4
-            let a = pixels[idx + 3]
-            if a == 0 {
-                blankCount += 1
-                continue
-            }
-            let dr = abs(Int(pixels[idx]) - Int(bg.r))
-            let dg = abs(Int(pixels[idx + 1]) - Int(bg.g))
-            let db = abs(Int(pixels[idx + 2]) - Int(bg.b))
-            if dr <= Int(tolerance) && dg <= Int(tolerance) && db <= Int(tolerance) {
-                blankCount += 1
-            }
-        }
-        result[x] = Double(blankCount) / Double(height) > 0.95
+        result[x] = isColumnUniform(pixels: pixels, width: width, height: height, x: x, tolerance: tolerance)
     }
     return result
 }
 
-private func scanRows(
+private func scanRowsForUniformity(
     pixels: [UInt8],
     width: Int,
     height: Int,
-    bg: (r: UInt8, g: UInt8, b: UInt8),
     tolerance: UInt8
 ) -> [Bool] {
     var result = [Bool](repeating: false, count: height)
     for y in 0..<height {
-        var blankCount = 0
-        for x in 0..<width {
-            let idx = (y * width + x) * 4
-            let a = pixels[idx + 3]
-            if a == 0 {
-                blankCount += 1
-                continue
-            }
-            let dr = abs(Int(pixels[idx]) - Int(bg.r))
-            let dg = abs(Int(pixels[idx + 1]) - Int(bg.g))
-            let db = abs(Int(pixels[idx + 2]) - Int(bg.b))
-            if dr <= Int(tolerance) && dg <= Int(tolerance) && db <= Int(tolerance) {
-                blankCount += 1
-            }
-        }
-        result[y] = Double(blankCount) / Double(width) > 0.95
+        result[y] = isRowUniform(pixels: pixels, width: width, height: height, y: y, tolerance: tolerance)
     }
     return result
+}
+
+/// 列均匀度: 计算该列均值,统计在容差内的像素占比,>95% 即均匀(间隙)
+private func isColumnUniform(
+    pixels: [UInt8],
+    width: Int,
+    height: Int,
+    x: Int,
+    tolerance: UInt8
+) -> Bool {
+    var sumR: Int = 0, sumG: Int = 0, sumB: Int = 0
+    var opaqueCount = 0
+
+    for y in 0..<height {
+        let idx = (y * width + x) * 4
+        let a = pixels[idx + 3]
+        if a == 0 { continue }  // 透明像素单独处理
+        sumR += Int(pixels[idx])
+        sumG += Int(pixels[idx + 1])
+        sumB += Int(pixels[idx + 2])
+        opaqueCount += 1
+    }
+
+    if opaqueCount == 0 { return true }  // 全透明列 = 间隙
+    let meanR = UInt8(sumR / opaqueCount)
+    let meanG = UInt8(sumG / opaqueCount)
+    let meanB = UInt8(sumB / opaqueCount)
+
+    // 统计接近均值的像素
+    var matchCount = 0
+    for y in 0..<height {
+        let idx = (y * width + x) * 4
+        let a = pixels[idx + 3]
+        if a == 0 {
+            matchCount += 1  // 透明像素算匹配
+            continue
+        }
+        let dr = abs(Int(pixels[idx]) - Int(meanR))
+        let dg = abs(Int(pixels[idx + 1]) - Int(meanG))
+        let db = abs(Int(pixels[idx + 2]) - Int(meanB))
+        if dr <= Int(tolerance) && dg <= Int(tolerance) && db <= Int(tolerance) {
+            matchCount += 1
+        }
+    }
+    return Double(matchCount) / Double(height) > 0.95
+}
+
+/// 行均匀度
+private func isRowUniform(
+    pixels: [UInt8],
+    width: Int,
+    height: Int,
+    y: Int,
+    tolerance: UInt8
+) -> Bool {
+    var sumR: Int = 0, sumG: Int = 0, sumB: Int = 0
+    var opaqueCount = 0
+
+    for x in 0..<width {
+        let idx = (y * width + x) * 4
+        let a = pixels[idx + 3]
+        if a == 0 { continue }
+        sumR += Int(pixels[idx])
+        sumG += Int(pixels[idx + 1])
+        sumB += Int(pixels[idx + 2])
+        opaqueCount += 1
+    }
+
+    if opaqueCount == 0 { return true }
+    let meanR = UInt8(sumR / opaqueCount)
+    let meanG = UInt8(sumG / opaqueCount)
+    let meanB = UInt8(sumB / opaqueCount)
+
+    var matchCount = 0
+    for x in 0..<width {
+        let idx = (y * width + x) * 4
+        let a = pixels[idx + 3]
+        if a == 0 {
+            matchCount += 1
+            continue
+        }
+        let dr = abs(Int(pixels[idx]) - Int(meanR))
+        let dg = abs(Int(pixels[idx + 1]) - Int(meanG))
+        let db = abs(Int(pixels[idx + 2]) - Int(meanB))
+        if dr <= Int(tolerance) && dg <= Int(tolerance) && db <= Int(tolerance) {
+            matchCount += 1
+        }
+    }
+    return Double(matchCount) / Double(width) > 0.95
 }
 
 // MARK: - 从 blank 段推断参数
