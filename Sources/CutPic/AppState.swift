@@ -103,11 +103,14 @@ final class AppState {
         if let result = GapDetector.detect(cgImage: cgImage, tolerance: tolerance) {
             savedRowColRows = result.rows
             savedRowColCols = result.cols
-            params.margin = result.margin
+            params.marginTop = result.marginTop
+            params.marginBottom = result.marginBottom
+            params.marginLeft = result.marginLeft
+            params.marginRight = result.marginRight
             params.spacing = result.spacing
             params.mode = .rowCol(rows: result.rows, cols: result.cols)
 
-            detectionMessage = "已检测: \(result.rows) 行 × \(result.cols) 列, margin=\(result.margin), spacing=\(result.spacing)"
+            detectionMessage = "已检测: \(result.rows) 行 × \(result.cols) 列, 上\(result.marginTop) 下\(result.marginBottom) 左\(result.marginLeft) 右\(result.marginRight), 间距\(result.spacing)"
         } else {
             detectionMessage = "未检测到规律分隔线,请手动设置"
             params.mode = .rowCol(rows: 1, cols: 1)

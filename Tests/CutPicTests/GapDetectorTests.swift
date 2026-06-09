@@ -3,7 +3,7 @@ import Testing
 
 struct GapDetectorTests {
 
-    @Test("检测合成网格图")
+    @Test("检测白间隙合成网格图")
     func detectGridImage() {
         let image = createGridImage(
             tileW: 100, tileH: 80,
@@ -18,7 +18,10 @@ struct GapDetectorTests {
         let r = result!
         #expect(r.rows == 2)
         #expect(r.cols == 3)
-        #expect(r.margin == 10)
+        #expect(r.marginTop == 10)
+        #expect(r.marginBottom == 10)
+        #expect(r.marginLeft == 10)
+        #expect(r.marginRight == 10)
         #expect(r.spacing == 8)
     }
 
@@ -45,7 +48,10 @@ struct GapDetectorTests {
         let r = result!
         #expect(r.rows == 2)
         #expect(r.cols == 3)
-        #expect(r.margin == 10)
+        #expect(r.marginTop == 10)
+        #expect(r.marginBottom == 10)
+        #expect(r.marginLeft == 10)
+        #expect(r.marginRight == 10)
         #expect(r.spacing == 8)
     }
 }

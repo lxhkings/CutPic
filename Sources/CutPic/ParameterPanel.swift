@@ -54,10 +54,18 @@ struct ParameterPanel: View {
 
                 // 间隙参数
                 GroupBox("间隙") {
+                    Text("边距")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
                     HStack {
-                        labeledControl("边距", value: $appState.params.margin, range: 0...1000)
-                        labeledControl("间距", value: $appState.params.spacing, range: 0...100)
+                        labeledControl("上", value: $appState.params.marginTop, range: 0...1000)
+                        labeledControl("下", value: $appState.params.marginBottom, range: 0...1000)
                     }
+                    HStack {
+                        labeledControl("左", value: $appState.params.marginLeft, range: 0...1000)
+                        labeledControl("右", value: $appState.params.marginRight, range: 0...1000)
+                    }
+                    labeledControl("间距", value: $appState.params.spacing, range: 0...100)
 
                     HStack {
                         Button("自动检测") {

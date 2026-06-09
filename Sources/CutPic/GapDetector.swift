@@ -41,12 +41,13 @@ struct GapDetector {
             fullLength: fullH
         ) else { return nil }
 
-        // margin 取行列中较小的,spacing 取行列中较大的
-        let margin = min(colResult.margin, rowResult.margin)
         let spacing = max(colResult.spacing, rowResult.spacing)
 
         return GapDetectionResult(
-            margin: margin,
+            marginTop: rowResult.marginStart,
+            marginBottom: rowResult.marginEnd,
+            marginLeft: colResult.marginStart,
+            marginRight: colResult.marginEnd,
             spacing: spacing,
             rows: rowResult.segmentCount,
             cols: colResult.segmentCount
@@ -57,7 +58,8 @@ struct GapDetector {
 // MARK: - 内部类型
 
 private struct SegmentInfo {
-    let margin: Int
+    let marginStart: Int
+    let marginEnd: Int
     let spacing: Int
     let segmentCount: Int
 }
@@ -251,10 +253,11 @@ private func inferFromBlankSegments(
     if segmentCount <= 1 { return nil }
     let scaleFactor = Double(fullLength) / Double(length)
 
-    // 首尾 blank 段 → margin
+    // 首尾 blank 段 → marginStart / marginEnd
     let firstBlankLen = segments.first?.start == 0 ? segments.first!.len : 0
     let lastBlankLen = (segments.last.map { $0.start + $0.len == length ? $0.len : 0 }) ?? 0
-    let margin = Int(Double(max(firstBlankLen, lastBlankLen)) * scaleFactor + 0.5)
+    let marginStart = Int(Double(firstBlankLen) * scaleFactor + 0.5)
+    let marginEnd = Int(Double(lastBlankLen) * scaleFactor + 0.5)
 
     // 内部 blank 段 → spacing(取平均)
     let innerBlanks = segments.filter { $0.start != 0 && $0.start + $0.len != length }
@@ -266,5 +269,5 @@ private func inferFromBlankSegments(
         spacing = Int(avgLen * scaleFactor + 0.5)
     }
 
-    return SegmentInfo(margin: margin, spacing: spacing, segmentCount: segmentCount)
+    return SegmentInfo(marginStart: marginStart, marginEnd: marginEnd, spacing: spacing, segmentCount: segmentCount)
 }

@@ -7,7 +7,10 @@ enum GridMode: Equatable, Hashable {
 
 struct GridParams: Equatable {
     var mode: GridMode = .rowCol(rows: 1, cols: 1)
-    var margin: Int = 0
+    var marginTop: Int = 0
+    var marginBottom: Int = 0
+    var marginLeft: Int = 0
+    var marginRight: Int = 0
     var spacing: Int = 0
 }
 
@@ -19,7 +22,10 @@ struct CropRect: Equatable {
 }
 
 struct GapDetectionResult: Equatable {
-    let margin: Int
+    let marginTop: Int
+    let marginBottom: Int
+    let marginLeft: Int
+    let marginRight: Int
     let spacing: Int
     let rows: Int
     let cols: Int
