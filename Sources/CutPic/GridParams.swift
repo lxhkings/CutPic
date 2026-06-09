@@ -1,6 +1,6 @@
 import Foundation
 
-enum GridMode: Equatable {
+enum GridMode: Equatable, Hashable {
     case rowCol(rows: Int, cols: Int)
     case pixelSize(tileW: Int, tileH: Int)
 }
