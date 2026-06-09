@@ -12,7 +12,7 @@ final class AppState {
         didSet { updateCropRects() }
     }
     var cropRects: [CropRect] = []
-    var tolerance: UInt8 = 8
+    var tolerance: UInt8 = 16
     var validationError: String?
     var errorMessage: String?
     var exportCompleteMessage: String?

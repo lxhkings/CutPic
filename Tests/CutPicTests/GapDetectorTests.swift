@@ -22,10 +22,10 @@ struct GapDetectorTests {
         #expect(r.spacing == 8)
     }
 
-    @Test("单张图(无间隙)返回 nil 或 1×1")
+    @Test("单张图(无间隙)返回 nil")
     func detectNoGaps() {
         let image = createTestImage(width: 100, height: 100)
         let result = GapDetector.detect(cgImage: image, tolerance: 8)
-        #expect(result == nil || (result!.rows == 1 && result!.cols == 1))
+        #expect(result == nil)
     }
 }

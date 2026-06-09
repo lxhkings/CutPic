@@ -226,6 +226,7 @@ private func inferFromBlankSegments(
     }
 
     let segmentCount = nonBlankRuns.count
+    if segmentCount <= 1 { return nil }
     let scaleFactor = Double(fullLength) / Double(length)
 
     // 首尾 blank 段 → margin
