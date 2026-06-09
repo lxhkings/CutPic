@@ -12,6 +12,11 @@ struct GridParams: Equatable {
     var marginLeft: Int = 0
     var marginRight: Int = 0
     var spacing: Int = 0
+
+    // 自定义模式: 独立线坐标
+    var isCustomMode: Bool = false
+    var customColLines: [Int] = []  // M+1 根垂直线 X 坐标
+    var customRowLines: [Int] = []  // N+1 根水平线 Y 坐标
 }
 
 struct CropRect: Equatable {

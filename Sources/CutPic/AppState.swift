@@ -8,8 +8,13 @@ final class AppState {
     var cgImage: CGImage?
     var imageWidth: Int = 0
     var imageHeight: Int = 0
+    private var isDraggingLine = false
+
     var params = GridParams() {
-        didSet { updateCropRects() }
+        didSet {
+            if !isDraggingLine { params.isCustomMode = false }
+            updateCropRects()
+        }
     }
     var cropRects: [CropRect] = []
     var tolerance: UInt8 = 16
@@ -124,17 +129,56 @@ final class AppState {
         let step = Int(delta.rounded())
         guard step != 0 else { return }
 
+        isDraggingLine = true
+        defer { isDraggingLine = false }
+
+        // 首次拖拽: 切换到自定义模式,快照当前线坐标
+        if !params.isCustomMode {
+            let snap = GridModel.snapshotLines(
+                imageWidth: imageWidth, imageHeight: imageHeight, params: params
+            )
+            params.customColLines = snap.colLines
+            params.customRowLines = snap.rowLines
+            params.isCustomMode = true
+        }
+
         switch target {
-        case .marginTop:
-            params.marginTop = max(0, params.marginTop + step)
-        case .marginBottom:
-            params.marginBottom = max(0, params.marginBottom + step)
         case .marginLeft:
-            params.marginLeft = max(0, params.marginLeft + step)
+            if !params.customColLines.isEmpty {
+                let d = params.customColLines[0]
+                params.customColLines[0] = max(0, d + step)
+            }
         case .marginRight:
-            params.marginRight = max(0, params.marginRight + step)
-        case .hSpacing, .vSpacing:
-            params.spacing = max(0, params.spacing + step)
+            if params.customColLines.count >= 2 {
+                let last = params.customColLines.count - 1
+                params.customColLines[last] = max(params.customColLines[last - 1] + 1,
+                                                   params.customColLines[last] + step)
+            }
+        case .marginTop:
+            if !params.customRowLines.isEmpty {
+                let d = params.customRowLines[0]
+                params.customRowLines[0] = max(0, d + step)
+            }
+        case .marginBottom:
+            if params.customRowLines.count >= 2 {
+                let last = params.customRowLines.count - 1
+                params.customRowLines[last] = max(params.customRowLines[last - 1] + 1,
+                                                   params.customRowLines[last] + step)
+            }
+        case .vSpacing(let idx):
+            let colIdx = idx + 1
+            if colIdx > 0, colIdx < params.customColLines.count - 1 {
+                let newVal = params.customColLines[colIdx] + step
+                params.customColLines[colIdx] = max(params.customColLines[colIdx - 1] + 1,
+                                                     min(newVal, params.customColLines[colIdx + 1] - 1))
+            }
+        case .hSpacing(let idx):
+            let rowIdx = idx + 1
+            if rowIdx > 0, rowIdx < params.customRowLines.count - 1 {
+                let newVal = params.customRowLines[rowIdx] + step
+                params.customRowLines[rowIdx] = max(params.customRowLines[rowIdx - 1] + 1,
+                                                     min(newVal, params.customRowLines[rowIdx + 1] - 1))
+            }
         }
     }
 
