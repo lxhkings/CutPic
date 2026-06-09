@@ -41,13 +41,13 @@ struct ParameterPanel: View {
                     switch appState.params.mode {
                     case .rowCol:
                         HStack {
-                            labeledStepper("行", value: rowsBinding, range: 1...50)
-                            labeledStepper("列", value: colsBinding, range: 1...50)
+                            labeledControl("行", value: rowsBinding, range: 1...50)
+                            labeledControl("列", value: colsBinding, range: 1...50)
                         }
                     case .pixelSize:
                         HStack {
-                            labeledStepper("块宽", value: tileWBinding, range: 1...10000)
-                            labeledStepper("块高", value: tileHBinding, range: 1...10000)
+                            labeledControl("块宽", value: tileWBinding, range: 1...10000)
+                            labeledControl("块高", value: tileHBinding, range: 1...10000)
                         }
                     }
                 }
@@ -55,8 +55,8 @@ struct ParameterPanel: View {
                 // 间隙参数
                 GroupBox("间隙") {
                     HStack {
-                        labeledStepper("边距", value: $appState.params.margin, range: 0...1000)
-                        labeledStepper("间距", value: $appState.params.spacing, range: 0...100)
+                        labeledControl("边距", value: $appState.params.margin, range: 0...1000)
+                        labeledControl("间距", value: $appState.params.spacing, range: 0...100)
                     }
 
                     HStack {
@@ -125,15 +125,18 @@ struct ParameterPanel: View {
 
     // MARK: - 绑定辅助
 
-    private func labeledStepper(_ label: String, value: Binding<Int>, range: ClosedRange<Int>) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
+    private func labeledControl(_ label: String, value: Binding<Int>, range: ClosedRange<Int>) -> some View {
+        HStack(spacing: 4) {
             Text(label)
-                .font(.caption)
-                .foregroundColor(.secondary)
-            Stepper(value: value, in: range) {
-                Text("\(value.wrappedValue)")
-                    .font(.body.monospacedDigit())
-            }
+                .frame(width: 28, alignment: .leading)
+                .font(.callout)
+            TextField("", value: value, format: .number)
+                .textFieldStyle(.roundedBorder)
+                .frame(width: 56)
+                .multilineTextAlignment(.trailing)
+                .monospacedDigit()
+            Stepper("", value: value, in: range)
+                .labelsHidden()
         }
     }
 
