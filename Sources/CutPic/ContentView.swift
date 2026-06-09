@@ -12,7 +12,12 @@ struct ContentView: View {
                 cgImage: appState.cgImage,
                 imageWidth: appState.imageWidth,
                 imageHeight: appState.imageHeight,
-                cropRects: appState.cropRects
+                cropRects: appState.cropRects,
+                rows: appState.gridRows,
+                cols: appState.gridCols,
+                onLineDrag: { target, delta in
+                    appState.handleLineDrag(target, delta)
+                }
             )
             .frame(minWidth: 400)
             .onDrop(of: [.fileURL], isTargeted: nil) { providers in

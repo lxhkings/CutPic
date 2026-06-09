@@ -118,6 +118,41 @@ final class AppState {
         updateCropRects()
     }
 
+    // MARK: - 拖拽裁剪线
+
+    func handleLineDrag(_ target: DragTarget, _ delta: CGFloat) {
+        let step = Int(delta.rounded())
+        guard step != 0 else { return }
+
+        switch target {
+        case .marginTop:
+            params.marginTop = max(0, params.marginTop + step)
+        case .marginBottom:
+            params.marginBottom = max(0, params.marginBottom + step)
+        case .marginLeft:
+            params.marginLeft = max(0, params.marginLeft + step)
+        case .marginRight:
+            params.marginRight = max(0, params.marginRight + step)
+        case .hSpacing, .vSpacing:
+            params.spacing = max(0, params.spacing + step)
+        }
+    }
+
+    /// 当前模式的行列数(供 Preview 显示)
+    var gridRows: Int {
+        switch params.mode {
+        case .rowCol(let r, _): return r
+        case .pixelSize: return cropRects.isEmpty ? 1 : Set(cropRects.map { $0.y }).count
+        }
+    }
+
+    var gridCols: Int {
+        switch params.mode {
+        case .rowCol(_, let c): return c
+        case .pixelSize: return cropRects.isEmpty ? 1 : Set(cropRects.map { $0.x }).count
+        }
+    }
+
     // MARK: - 导出
 
     func triggerExport() {

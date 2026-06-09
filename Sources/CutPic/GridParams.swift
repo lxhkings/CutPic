@@ -30,3 +30,9 @@ struct GapDetectionResult: Equatable {
     let rows: Int
     let cols: Int
 }
+
+enum DragTarget {
+    case marginTop, marginBottom, marginLeft, marginRight
+    case hSpacing(index: Int)
+    case vSpacing(index: Int)
+}

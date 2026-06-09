@@ -5,47 +5,217 @@ struct PreviewView: View {
     let imageWidth: Int
     let imageHeight: Int
     let cropRects: [CropRect]
+    let rows: Int
+    let cols: Int
+    var onLineDrag: ((DragTarget, CGFloat) -> Void)?
+
+    @State private var activeTarget: DragTarget? = nil
+    @State private var lastDragDelta: CGFloat = 0
+
+    private let hitRadius: CGFloat = 14
 
     var body: some View {
-        Canvas { context, size in
-            guard let cgImage, imageWidth > 0, imageHeight > 0 else { return }
+        GeometryReader { geo in
+            let canvasSize = geo.size
 
-            // 等比例缩放图片适配 Canvas
-            let scale = min(
-                size.width / CGFloat(imageWidth),
-                size.height / CGFloat(imageHeight)
-            )
-            let drawW = CGFloat(imageWidth) * scale
-            let drawH = CGFloat(imageHeight) * scale
-            let offsetX = (size.width - drawW) / 2
-            let offsetY = (size.height - drawH) / 2
+            ZStack {
+                Canvas { context, size in
+                    guard let cgImage, imageWidth > 0, imageHeight > 0 else { return }
 
-            let imageRect = CGRect(x: offsetX, y: offsetY, width: drawW, height: drawH)
-            context.draw(Image(decorative: cgImage, scale: 1.0), in: imageRect)
+                    let t = makeTransform(canvasSize: size)
 
-            // 叠加网格线
-            for rect in cropRects {
-                let x = offsetX + CGFloat(rect.x) * scale
-                let y = offsetY + CGFloat(rect.y) * scale
-                let w = CGFloat(rect.width) * scale
-                let h = CGFloat(rect.height) * scale
+                    let imageRect = CGRect(x: t.ox, y: t.oy,
+                                           width: CGFloat(imageWidth) * t.scale,
+                                           height: CGFloat(imageHeight) * t.scale)
+                    context.draw(Image(decorative: cgImage, scale: 1.0), in: imageRect)
 
-                let path = Path(CGRect(x: x, y: y, width: w, height: h))
-                context.stroke(path, with: .color(.blue), lineWidth: 1.5)
+                    for line in makeGridLines(transform: t) {
+                        var path = Path()
+                        path.move(to: line.start)
+                        path.addLine(to: line.end)
+                        let color: Color = line.isMargin ? .orange : .blue
+                        let lw: CGFloat = line.isMargin ? 2.5 : 1.5
+                        context.stroke(path, with: .color(color), lineWidth: lw)
+                    }
+                }
+                .background(Color(NSColor.controlBackgroundColor))
+
+                // 空状态覆盖层
+                if cgImage == nil {
+                    VStack(spacing: 12) {
+                        Image(systemName: "photo")
+                            .font(.system(size: 40))
+                            .foregroundColor(.secondary)
+                        Text("拖拽图片到此处或点击导入")
+                            .font(.title3)
+                            .foregroundColor(.secondary)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Color(NSColor.controlBackgroundColor))
+                }
             }
+            .gesture(
+                DragGesture(minimumDistance: 2)
+                    .onChanged { value in
+                        handleDrag(value, canvasSize: canvasSize)
+                    }
+                    .onEnded { _ in
+                        activeTarget = nil
+                        lastDragDelta = 0
+                    }
+            )
         }
-        .background(Color(NSColor.controlBackgroundColor))
-        .overlay {
-            if cgImage == nil {
-                VStack(spacing: 12) {
-                    Image(systemName: "photo")
-                        .font(.system(size: 40))
-                        .foregroundColor(.secondary)
-                    Text("拖拽图片到此处或点击导入")
-                        .font(.title3)
-                        .foregroundColor(.secondary)
+    }
+
+    // MARK: - 变换
+
+    private func makeTransform(canvasSize: CGSize) -> (scale: CGFloat, ox: CGFloat, oy: CGFloat) {
+        let s = min(
+            canvasSize.width / CGFloat(max(imageWidth, 1)),
+            canvasSize.height / CGFloat(max(imageHeight, 1))
+        )
+        let ox = (canvasSize.width - CGFloat(imageWidth) * s) / 2
+        let oy = (canvasSize.height - CGFloat(imageHeight) * s) / 2
+        return (s, ox, oy)
+    }
+
+    // MARK: - 网格线
+
+    private struct GLine {
+        let start: CGPoint
+        let end: CGPoint
+        let isMargin: Bool
+        let target: DragTarget
+    }
+
+    private func makeGridLines(transform t: (scale: CGFloat, ox: CGFloat, oy: CGFloat)) -> [GLine] {
+        guard !cropRects.isEmpty else { return [] }
+        let s = t.scale
+        let ox = t.ox
+        let oy = t.oy
+
+        let uniqueX = Array(Set(cropRects.map { $0.x })).sorted()   // tile 左边界
+        let uniqueY = Array(Set(cropRects.map { $0.y })).sorted()
+        let rightEdge = (cropRects.map { $0.x + $0.width }).max() ?? imageWidth
+        let bottomEdge = (cropRects.map { $0.y + $0.height }).max() ?? imageHeight
+
+        var lines: [GLine] = []
+
+        // 垂直线 — 每列 tile 左边界; 最右额外一条
+        let vx = uniqueX + [rightEdge]
+        for (i, x) in vx.enumerated() {
+            let sx = ox + CGFloat(x) * s
+            let isMargin: Bool
+            let target: DragTarget
+            if uniqueX.count <= 1 {
+                // 只有 1 列 → 两条线都是 margin
+                isMargin = true
+                target = (i == 0) ? .marginLeft : .marginRight
+            } else if i == 0 {
+                isMargin = true
+                target = .marginLeft
+            } else if i == vx.count - 1 {
+                isMargin = true
+                target = .marginRight
+            } else {
+                isMargin = false
+                target = .vSpacing(index: i - 1)
+            }
+            lines.append(GLine(
+                start: CGPoint(x: sx, y: oy),
+                end: CGPoint(x: sx, y: oy + CGFloat(imageHeight) * s),
+                isMargin: isMargin,
+                target: target
+            ))
+        }
+
+        // 水平线
+        let hy = uniqueY + [bottomEdge]
+        for (i, y) in hy.enumerated() {
+            let sy = oy + CGFloat(y) * s
+            let isMargin: Bool
+            let target: DragTarget
+            if uniqueY.count <= 1 {
+                isMargin = true
+                target = (i == 0) ? .marginTop : .marginBottom
+            } else if i == 0 {
+                isMargin = true
+                target = .marginTop
+            } else if i == hy.count - 1 {
+                isMargin = true
+                target = .marginBottom
+            } else {
+                isMargin = false
+                target = .hSpacing(index: i - 1)
+            }
+            lines.append(GLine(
+                start: CGPoint(x: ox, y: sy),
+                end: CGPoint(x: ox + CGFloat(imageWidth) * s, y: sy),
+                isMargin: isMargin,
+                target: target
+            ))
+        }
+
+        return lines
+    }
+
+    // MARK: - 拖拽处理
+
+    private func handleDrag(_ value: DragGesture.Value, canvasSize: CGSize) {
+        guard cgImage != nil, imageWidth > 0, imageHeight > 0, let onLineDrag else { return }
+        let t = makeTransform(canvasSize: canvasSize)
+
+        if activeTarget == nil {
+            let lines = makeGridLines(transform: t)
+            activeTarget = hitTest(point: value.startLocation, lines: lines)
+            lastDragDelta = 0
+        }
+
+        guard let target = activeTarget else { return }
+
+        let isHorizontal: Bool
+        switch target {
+        case .marginTop, .marginBottom, .hSpacing:
+            isHorizontal = true
+        case .marginLeft, .marginRight, .vSpacing:
+            isHorizontal = false
+        }
+
+        let rawDelta = isHorizontal
+            ? value.translation.height / t.scale
+            : value.translation.width / t.scale
+
+        let step = rawDelta - lastDragDelta
+        if abs(step) >= 0.5 {
+            onLineDrag(target, step)
+            lastDragDelta = rawDelta
+        }
+    }
+
+    private func hitTest(point: CGPoint, lines: [GLine]) -> DragTarget? {
+        var best: (target: DragTarget, dist: CGFloat)? = nil
+        for line in lines {
+            let d = distToLine(point: point, a: line.start, b: line.end)
+            if d < hitRadius {
+                if best == nil || d < best!.dist {
+                    best = (line.target, d)
                 }
             }
         }
+        return best?.target
+    }
+
+    private func distToLine(point: CGPoint, a: CGPoint, b: CGPoint) -> CGFloat {
+        let dx = b.x - a.x
+        let dy = b.y - a.y
+        let lenSq = dx * dx + dy * dy
+        if lenSq < 0.001 {
+            return hypot(point.x - a.x, point.y - a.y)
+        }
+        var t = ((point.x - a.x) * dx + (point.y - a.y) * dy) / lenSq
+        t = max(0, min(1, t))
+        let px = a.x + t * dx
+        let py = a.y + t * dy
+        return hypot(point.x - px, point.y - py)
     }
 }
