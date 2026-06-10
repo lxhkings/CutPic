@@ -53,4 +53,32 @@ struct ExporterTests {
         let names = urls.map { $0.lastPathComponent }.sorted()
         #expect(names == ["photo_r0_c0.png", "photo_r0_c1.png"])
     }
+
+    @Test("自由框导出: 顺序命名 export_1/2/3.png")
+    func exportSequentialNaming() throws {
+        let image = createTestImage(width: 300, height: 100)
+        let rects = [
+            CropRect(x: 0,   y: 0, width: 100, height: 100),
+            CropRect(x: 100, y: 0, width: 80,  height: 60),
+            CropRect(x: 200, y: 0, width: 50,  height: 50),
+        ]
+
+        let tmpDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("cutpic-test-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: tmpDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tmpDir) }
+
+        let urls = try Exporter.exportSequential(cgImage: image, rects: rects, to: tmpDir, baseName: "export")
+
+        #expect(urls.count == 3)
+        #expect(urls.map { $0.lastPathComponent } == ["export_1.png", "export_2.png", "export_3.png"])
+
+        guard let src = CGImageSourceCreateWithURL(urls[1] as CFURL, nil),
+              let img = CGImageSourceCreateImageAtIndex(src, 0, nil) else {
+            Issue.record("无法读取 export_2.png")
+            return
+        }
+        #expect(img.width == 80)
+        #expect(img.height == 60)
+    }
 }
