@@ -151,11 +151,44 @@ struct ParameterPanel: View {
 
                 Divider()
 
+                // 导出设置
+                GroupBox("导出设置") {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Picker("格式", selection: $appState.exportFormat) {
+                            Text("PNG").tag(ExportFormat.png)
+                            Text("JPEG").tag(ExportFormat.jpeg)
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+
+                        if appState.exportFormat == .jpeg {
+                            HStack(spacing: 8) {
+                                Text("质量")
+                                    .frame(width: 28, alignment: .leading)
+                                    .font(.callout)
+                                Slider(value: $appState.exportJpegQuality, in: 0.1...1.0)
+                                Text("\(Int(appState.exportJpegQuality * 100))%")
+                                    .font(.callout)
+                                    .monospacedDigit()
+                                    .frame(width: 40, alignment: .trailing)
+                            }
+                        }
+
+                        Toggle("限制最大宽度", isOn: $appState.exportLimitWidth)
+                            .font(.callout)
+
+                        if appState.exportLimitWidth {
+                            labeledControl("宽", value: $appState.exportMaxWidth, range: 1...20000)
+                        }
+                    }
+                }
+
                 // 导出按钮
                 Button {
                     appState.triggerExport()
                 } label: {
-                    Label("导出 PNG", systemImage: "square.and.arrow.up")
+                    Label(appState.exportFormat == .jpeg ? "导出 JPEG" : "导出 PNG",
+                          systemImage: "square.and.arrow.up")
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
