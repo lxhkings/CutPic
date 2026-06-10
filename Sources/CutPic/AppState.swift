@@ -11,6 +11,11 @@ final class AppState {
     private var isDraggingLine = false
     var isCustomMode: Bool = false
 
+    enum EditMode { case grid, freeform }
+    var editMode: EditMode = .grid
+    var freeformBoxes: [CropRect] = []
+    var selectedBoxIndex: Int? = nil
+
     // 注意: @Observable 储存属性上不能挂 didSet —— 宏生成的访问器会与 didSet
     // 互相递归调用导致栈溢出崩溃。改用 ObservationIgnored 后备字段 + computed
     // 属性, 在 setter 里手动通知 observation 并执行副作用。
@@ -76,7 +81,9 @@ final class AppState {
             imageWidth = result.width
             imageHeight = result.height
             isCustomMode = false
-            updateCropRects()
+            freeformBoxes = []
+            selectedBoxIndex = nil
+            refreshRects()
         } catch {
             errorMessage = error.localizedDescription
             cgImage = nil
@@ -131,6 +138,68 @@ final class AppState {
             }
         }
         return nil
+    }
+
+    // MARK: - 模式切换
+
+    func setEditMode(_ mode: EditMode) {
+        editMode = mode
+        selectedBoxIndex = nil
+        refreshRects()
+    }
+
+    /// 按当前模式刷新 cropRects: grid 走 GridModel, freeform 直接用 freeformBoxes。
+    private func refreshRects() {
+        if editMode == .freeform {
+            cropRects = freeformBoxes
+            validationError = nil
+        } else {
+            updateCropRects()
+        }
+    }
+
+    // MARK: - 自由框操作
+
+    func addFreeformBox(from start: CGPoint, to end: CGPoint) {
+        guard cgImage != nil, imageWidth > 0, imageHeight > 0 else { return }
+        guard let rect = FreeformModel.makeRect(from: start, to: end,
+                                                imageWidth: imageWidth, imageHeight: imageHeight) else { return }
+        freeformBoxes.append(rect)
+        selectedBoxIndex = freeformBoxes.count - 1
+        cropRects = freeformBoxes
+    }
+
+    func selectFreeformBox(at index: Int?) {
+        selectedBoxIndex = index
+    }
+
+    func moveSelectedBox(dx: Int, dy: Int) {
+        guard let i = selectedBoxIndex, freeformBoxes.indices.contains(i) else { return }
+        freeformBoxes[i] = FreeformModel.move(freeformBoxes[i], dx: dx, dy: dy,
+                                              imageWidth: imageWidth, imageHeight: imageHeight)
+        cropRects = freeformBoxes
+    }
+
+    func resizeSelectedBox(corner: Corner, dx: Int, dy: Int) {
+        guard let i = selectedBoxIndex, freeformBoxes.indices.contains(i) else { return }
+        freeformBoxes[i] = FreeformModel.resize(freeformBoxes[i], corner: corner, dx: dx, dy: dy,
+                                                imageWidth: imageWidth, imageHeight: imageHeight)
+        cropRects = freeformBoxes
+    }
+
+    func deleteSelectedBox() {
+        guard editMode == .freeform, let i = selectedBoxIndex,
+              freeformBoxes.indices.contains(i) else { return }
+        freeformBoxes.remove(at: i)
+        selectedBoxIndex = nil
+        cropRects = freeformBoxes
+    }
+
+    /// 数值面板改框 → clamp 后写回。
+    func updateSelectedBox(_ rect: CropRect) {
+        guard let i = selectedBoxIndex, freeformBoxes.indices.contains(i) else { return }
+        freeformBoxes[i] = FreeformModel.clamp(rect, imageWidth: imageWidth, imageHeight: imageHeight)
+        cropRects = freeformBoxes
     }
 
     // MARK: - 拖拽裁剪线
@@ -210,7 +279,7 @@ final class AppState {
     // MARK: - 导出
 
     func triggerExport() {
-        updateCropRects()  // 确保 cropRects 是最新的
+        if editMode == .grid { updateCropRects() }  // grid 模式确保最新
         guard let cgImage, !cropRects.isEmpty else { return }
         exportCompleteMessage = nil
         errorMessage = nil
@@ -224,15 +293,15 @@ final class AppState {
 
         guard panel.runModal() == .OK, let dirURL = panel.url else { return }
 
-        let tiles = buildTileExports()
-
         do {
-            let urls = try Exporter.export(
-                cgImage: cgImage,
-                tiles: tiles,
-                to: dirURL,
-                baseName: "export"
-            )
+            let urls: [URL]
+            if editMode == .freeform {
+                urls = try Exporter.exportSequential(
+                    cgImage: cgImage, rects: freeformBoxes, to: dirURL, baseName: "export")
+            } else {
+                urls = try Exporter.export(
+                    cgImage: cgImage, tiles: buildTileExports(), to: dirURL, baseName: "export")
+            }
             exportCompleteMessage = "已导出 \(urls.count) 块到 \(dirURL.path)"
             NSWorkspace.shared.open(dirURL)
         } catch {
