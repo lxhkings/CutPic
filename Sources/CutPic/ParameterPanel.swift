@@ -20,7 +20,7 @@ struct ParameterPanel: View {
                 }
 
                 // 模式切换
-                GroupBox("网格模式") {
+                GroupBox("裁剪模式") {
                     Picker("模式", selection: $modeType) {
                         Text("N × M 行列").tag(0)
                         Text("像素尺寸").tag(1)
@@ -171,7 +171,7 @@ struct ParameterPanel: View {
             }
             .padding()
         }
-        .frame(width: 260)
+        .frame(minWidth: 260, idealWidth: 280)
     }
 
     // 自由框选中框的数值绑定
