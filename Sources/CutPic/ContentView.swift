@@ -19,7 +19,13 @@ struct ContentView: View {
                 innerLineWidth: appState.innerLineWidth,
                 onLineDrag: { target, delta in
                     appState.handleLineDrag(target, delta)
-                }
+                },
+                editMode: appState.editMode,
+                selectedBoxIndex: appState.selectedBoxIndex,
+                onBoxDraw: { start, end in appState.addFreeformBox(from: start, to: end) },
+                onBoxSelect: { idx in appState.selectFreeformBox(at: idx) },
+                onBoxMove: { dx, dy in appState.moveSelectedBox(dx: dx, dy: dy) },
+                onBoxResize: { corner, dx, dy in appState.resizeSelectedBox(corner: corner, dx: dx, dy: dy) }
             )
             .frame(minWidth: 400)
             .onDrop(of: [.fileURL], isTargeted: nil) { providers in
@@ -31,6 +37,7 @@ struct ContentView: View {
             ParameterPanel(appState: appState)
         }
         .frame(minWidth: 800, minHeight: 500)
+        .onDeleteCommand { appState.deleteSelectedBox() }
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button {

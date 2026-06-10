@@ -10,10 +10,23 @@ struct PreviewView: View {
     let marginLineWidth: Double
     let innerLineWidth: Double
     var onLineDrag: ((DragTarget, CGFloat) -> Void)?
+    let editMode: AppState.EditMode
+    let selectedBoxIndex: Int?
+    var onBoxDraw: ((CGPoint, CGPoint) -> Void)?      // 图像坐标 起点,终点
+    var onBoxSelect: ((Int?) -> Void)?
+    var onBoxMove: ((Int, Int) -> Void)?               // dx,dy 图像像素
+    var onBoxResize: ((Corner, Int, Int) -> Void)?
 
     @State private var activeTarget: DragTarget? = nil
     @State private var lastDragDelta: CGFloat = 0
     @State private var candidates: [(target: DragTarget, dist: CGFloat)] = []
+
+    enum FFDrag: Equatable { case none, drawing, moving, resizing(Corner) }
+    @State private var ffDrag: FFDrag = .none
+    @State private var ffStartImage: CGPoint = .zero
+    @State private var ffLastImage: CGPoint = .zero
+    @State private var ffCurrentImage: CGPoint = .zero
+    private let handleSize: CGFloat = 10
 
     private let hitRadius: CGFloat = 14
 
@@ -32,13 +45,17 @@ struct PreviewView: View {
                                            height: CGFloat(imageHeight) * t.scale)
                     context.draw(Image(decorative: cgImage, scale: 1.0), in: imageRect)
 
-                    for line in makeGridLines(transform: t) {
-                        var path = Path()
-                        path.move(to: line.start)
-                        path.addLine(to: line.end)
-                        let color: Color = line.isMargin ? .orange : .blue
-                        let lw: CGFloat = line.isMargin ? marginLineWidth : innerLineWidth
-                        context.stroke(path, with: .color(color), lineWidth: lw)
+                    if editMode == .freeform {
+                        drawFreeform(context: &context, transform: t)
+                    } else {
+                        for line in makeGridLines(transform: t) {
+                            var path = Path()
+                            path.move(to: line.start)
+                            path.addLine(to: line.end)
+                            let color: Color = line.isMargin ? .orange : .blue
+                            let lw: CGFloat = line.isMargin ? marginLineWidth : innerLineWidth
+                            context.stroke(path, with: .color(color), lineWidth: lw)
+                        }
                     }
                 }
                 .background(Color(NSColor.controlBackgroundColor))
@@ -60,12 +77,20 @@ struct PreviewView: View {
             .gesture(
                 DragGesture(minimumDistance: 2)
                     .onChanged { value in
-                        handleDrag(value, canvasSize: canvasSize)
+                        if editMode == .freeform {
+                            handleFreeformDrag(value, canvasSize: canvasSize)
+                        } else {
+                            handleDrag(value, canvasSize: canvasSize)
+                        }
                     }
-                    .onEnded { _ in
-                        activeTarget = nil
-                        lastDragDelta = 0
-                        candidates = []
+                    .onEnded { value in
+                        if editMode == .freeform {
+                            endFreeformDrag(value, canvasSize: canvasSize)
+                        } else {
+                            activeTarget = nil
+                            lastDragDelta = 0
+                            candidates = []
+                        }
                     }
             )
         }
@@ -231,5 +256,124 @@ struct PreviewView: View {
         let px = a.x + t * dx
         let py = a.y + t * dy
         return hypot(point.x - px, point.y - py)
+    }
+
+    // MARK: - 自由框: 坐标换算
+
+    private func toImage(_ p: CGPoint, transform t: (scale: CGFloat, ox: CGFloat, oy: CGFloat)) -> CGPoint {
+        CGPoint(x: (p.x - t.ox) / t.scale, y: (p.y - t.oy) / t.scale)
+    }
+
+    private func toCanvas(_ p: CGPoint, transform t: (scale: CGFloat, ox: CGFloat, oy: CGFloat)) -> CGPoint {
+        CGPoint(x: t.ox + p.x * t.scale, y: t.oy + p.y * t.scale)
+    }
+
+    private func corners(of rect: CropRect) -> [(Corner, CGPoint)] {
+        [(.topLeft,     CGPoint(x: rect.x, y: rect.y)),
+         (.topRight,    CGPoint(x: rect.x + rect.width, y: rect.y)),
+         (.bottomLeft,  CGPoint(x: rect.x, y: rect.y + rect.height)),
+         (.bottomRight, CGPoint(x: rect.x + rect.width, y: rect.y + rect.height))]
+    }
+
+    // MARK: - 自由框: 绘制
+
+    private func drawFreeform(context: inout GraphicsContext, transform t: (scale: CGFloat, ox: CGFloat, oy: CGFloat)) {
+        for (i, box) in cropRects.enumerated() {
+            let origin = toCanvas(CGPoint(x: box.x, y: box.y), transform: t)
+            let rect = CGRect(x: origin.x, y: origin.y,
+                              width: CGFloat(box.width) * t.scale,
+                              height: CGFloat(box.height) * t.scale)
+            let isSel = (i == selectedBoxIndex)
+            context.stroke(Path(rect), with: .color(isSel ? .orange : .blue),
+                           lineWidth: isSel ? 2.5 : 1.5)
+            if isSel {
+                for (_, cp) in corners(of: box) {
+                    let c = toCanvas(cp, transform: t)
+                    let hr = CGRect(x: c.x - handleSize / 2, y: c.y - handleSize / 2,
+                                    width: handleSize, height: handleSize)
+                    context.fill(Path(hr), with: .color(.orange))
+                }
+            }
+        }
+        // 正在拖画的虚线框
+        if ffDrag == .drawing {
+            let a = toCanvas(ffStartImage, transform: t)
+            let b = toCanvas(ffCurrentImage, transform: t)
+            let rect = CGRect(x: min(a.x, b.x), y: min(a.y, b.y),
+                              width: abs(b.x - a.x), height: abs(b.y - a.y))
+            context.stroke(Path(rect), with: .color(.orange),
+                           style: StrokeStyle(lineWidth: 1.5, dash: [5, 3]))
+        }
+    }
+
+    // MARK: - 自由框: 手势
+
+    private func handleFreeformDrag(_ value: DragGesture.Value, canvasSize: CGSize) {
+        guard cgImage != nil, imageWidth > 0, imageHeight > 0 else { return }
+        let t = makeTransform(canvasSize: canvasSize)
+        let img = toImage(value.location, transform: t)
+
+        if ffDrag == .none {
+            // 1. 选中框的角手柄?
+            if let i = selectedBoxIndex, cropRects.indices.contains(i) {
+                for (corner, cp) in corners(of: cropRects[i]) {
+                    let c = toCanvas(cp, transform: t)
+                    if hypot(value.startLocation.x - c.x, value.startLocation.y - c.y) <= handleSize {
+                        ffDrag = .resizing(corner)
+                        ffLastImage = img
+                        return
+                    }
+                }
+            }
+            // 2. 命中某框内部? (倒序 = 取最上层)
+            let startImg = toImage(value.startLocation, transform: t)
+            if let hit = boxIndex(at: startImg) {
+                onBoxSelect?(hit)
+                ffDrag = .moving
+                ffLastImage = img
+                return
+            }
+            // 3. 空白 → 画新框
+            onBoxSelect?(nil)
+            ffDrag = .drawing
+            ffStartImage = startImg
+            ffCurrentImage = img
+            return
+        }
+
+        switch ffDrag {
+        case .drawing:
+            ffCurrentImage = img
+        case .moving:
+            let dx = Int((img.x - ffLastImage.x).rounded())
+            let dy = Int((img.y - ffLastImage.y).rounded())
+            if dx != 0 || dy != 0 { onBoxMove?(dx, dy); ffLastImage = img }
+        case .resizing(let corner):
+            let dx = Int((img.x - ffLastImage.x).rounded())
+            let dy = Int((img.y - ffLastImage.y).rounded())
+            if dx != 0 || dy != 0 { onBoxResize?(corner, dx, dy); ffLastImage = img }
+        case .none:
+            break
+        }
+    }
+
+    private func endFreeformDrag(_ value: DragGesture.Value, canvasSize: CGSize) {
+        if ffDrag == .drawing {
+            let t = makeTransform(canvasSize: canvasSize)
+            onBoxDraw?(ffStartImage, toImage(value.location, transform: t))
+        }
+        ffDrag = .none
+    }
+
+    /// 命中测试: 返回包含该图像坐标点的最上层框下标。
+    private func boxIndex(at imagePoint: CGPoint) -> Int? {
+        for i in cropRects.indices.reversed() {
+            let b = cropRects[i]
+            if imagePoint.x >= CGFloat(b.x), imagePoint.x <= CGFloat(b.x + b.width),
+               imagePoint.y >= CGFloat(b.y), imagePoint.y <= CGFloat(b.y + b.height) {
+                return i
+            }
+        }
+        return nil
     }
 }
