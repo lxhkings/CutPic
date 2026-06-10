@@ -15,6 +15,8 @@ struct ContentView: View {
                 cropRects: appState.cropRects,
                 rows: appState.gridRows,
                 cols: appState.gridCols,
+                marginLineWidth: appState.marginLineWidth,
+                innerLineWidth: appState.innerLineWidth,
                 onLineDrag: { target, delta in
                     appState.handleLineDrag(target, delta)
                 }

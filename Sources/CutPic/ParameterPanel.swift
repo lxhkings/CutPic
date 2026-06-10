@@ -66,22 +66,31 @@ struct ParameterPanel: View {
                         labeledControl("右", value: $appState.params.marginRight, range: 0...1000)
                     }
                     labeledControl("间距", value: $appState.params.spacing, range: 0...100)
+                }
 
-                    HStack {
-                        Button("自动检测") {
-                            appState.detectGaps()
-                            modeType = 0  // 同步 Picker
+                // 显示
+                GroupBox("显示") {
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            Circle().fill(.orange).frame(width: 8, height: 8)
+                            Text("边距线")
+                                .font(.callout)
+                            Slider(value: $appState.marginLineWidth, in: 0...10, step: 0.5)
+                            Text(String(format: "%.1f", appState.marginLineWidth))
+                                .font(.caption)
+                                .monospacedDigit()
+                                .frame(width: 28, alignment: .trailing)
                         }
-                        .disabled(appState.cgImage == nil)
-
-                        Stepper("容差: \(appState.tolerance)", value: $appState.tolerance, in: 0...50)
-                            .font(.caption)
-                    }
-
-                    if let msg = appState.detectionMessage {
-                        Text(msg)
-                            .font(.caption)
-                            .foregroundColor(.secondary)
+                        HStack {
+                            Circle().fill(.blue).frame(width: 8, height: 8)
+                            Text("内部线")
+                                .font(.callout)
+                            Slider(value: $appState.innerLineWidth, in: 0...10, step: 0.5)
+                            Text(String(format: "%.1f", appState.innerLineWidth))
+                                .font(.caption)
+                                .monospacedDigit()
+                                .frame(width: 28, alignment: .trailing)
+                        }
                     }
                 }
 

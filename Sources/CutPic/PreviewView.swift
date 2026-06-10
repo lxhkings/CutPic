@@ -7,6 +7,8 @@ struct PreviewView: View {
     let cropRects: [CropRect]
     let rows: Int
     let cols: Int
+    let marginLineWidth: Double
+    let innerLineWidth: Double
     var onLineDrag: ((DragTarget, CGFloat) -> Void)?
 
     @State private var activeTarget: DragTarget? = nil
@@ -35,7 +37,7 @@ struct PreviewView: View {
                         path.move(to: line.start)
                         path.addLine(to: line.end)
                         let color: Color = line.isMargin ? .orange : .blue
-                        let lw: CGFloat = line.isMargin ? 2.5 : 1.5
+                        let lw: CGFloat = line.isMargin ? marginLineWidth : innerLineWidth
                         context.stroke(path, with: .color(color), lineWidth: lw)
                     }
                 }

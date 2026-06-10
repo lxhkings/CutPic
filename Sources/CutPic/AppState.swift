@@ -9,19 +9,48 @@ final class AppState {
     var imageWidth: Int = 0
     var imageHeight: Int = 0
     private var isDraggingLine = false
+    var isCustomMode: Bool = false
 
-    var params = GridParams() {
-        didSet {
-            if !isDraggingLine { params.isCustomMode = false }
+    // 注意: @Observable 储存属性上不能挂 didSet —— 宏生成的访问器会与 didSet
+    // 互相递归调用导致栈溢出崩溃。改用 ObservationIgnored 后备字段 + computed
+    // 属性, 在 setter 里手动通知 observation 并执行副作用。
+    @ObservationIgnored private var _paramsStorage = GridParams()
+    var params: GridParams {
+        get {
+            access(keyPath: \.params)
+            return _paramsStorage
+        }
+        set {
+            withMutation(keyPath: \.params) {
+                _paramsStorage = newValue
+            }
+            paramsDidChange()
+        }
+    }
+
+    private func paramsDidChange() {
+        if isDraggingLine {
+            updateCropRects()
+        } else {
+            isCustomMode = false
+            scheduleUpdate()
+        }
+    }
+
+    private var updateTask: Task<Void, Never>?
+
+    private func scheduleUpdate() {
+        updateTask?.cancel()
+        updateTask = Task { @MainActor in
             updateCropRects()
         }
     }
     var cropRects: [CropRect] = []
-    var tolerance: UInt8 = 16
+    var marginLineWidth: Double = 1.5
+    var innerLineWidth: Double = 1.5
     var validationError: String?
     var errorMessage: String?
     var exportCompleteMessage: String?
-    var detectionMessage: String?
 
     // 记录每个模式的上次参数,切换模式时恢复
     var savedRowColRows: Int = 3
@@ -41,12 +70,12 @@ final class AppState {
     func loadImage(from url: URL) {
         errorMessage = nil
         exportCompleteMessage = nil
-        detectionMessage = nil
         do {
             let result = try ImageLoader.load(from: url)
             cgImage = result.cgImage
             imageWidth = result.width
             imageHeight = result.height
+            isCustomMode = false
             updateCropRects()
         } catch {
             errorMessage = error.localizedDescription
@@ -60,6 +89,8 @@ final class AppState {
     // MARK: - 裁剪计算
 
     func updateCropRects() {
+        updateTask?.cancel()
+
         guard cgImage != nil, imageWidth > 0, imageHeight > 0 else {
             cropRects = []
             validationError = nil
@@ -75,7 +106,10 @@ final class AppState {
         cropRects = GridModel.compute(
             imageWidth: imageWidth,
             imageHeight: imageHeight,
-            params: params
+            params: params,
+            isCustomMode: isCustomMode,
+            marginLineWidth: marginLineWidth,
+            innerLineWidth: innerLineWidth
         )
     }
 
@@ -99,30 +133,6 @@ final class AppState {
         return nil
     }
 
-    // MARK: - 自动检测
-
-    func detectGaps() {
-        guard let cgImage else { return }
-        detectionMessage = nil
-
-        if let result = GapDetector.detect(cgImage: cgImage, tolerance: tolerance) {
-            savedRowColRows = result.rows
-            savedRowColCols = result.cols
-            params.marginTop = result.marginTop
-            params.marginBottom = result.marginBottom
-            params.marginLeft = result.marginLeft
-            params.marginRight = result.marginRight
-            params.spacing = result.spacing
-            params.mode = .rowCol(rows: result.rows, cols: result.cols)
-
-            detectionMessage = "已检测: \(result.rows) 行 × \(result.cols) 列, 上\(result.marginTop) 下\(result.marginBottom) 左\(result.marginLeft) 右\(result.marginRight), 间距\(result.spacing)"
-        } else {
-            detectionMessage = "未检测到规律分隔线,请手动设置"
-            params.mode = .rowCol(rows: 1, cols: 1)
-        }
-        updateCropRects()
-    }
-
     // MARK: - 拖拽裁剪线
 
     func handleLineDrag(_ target: DragTarget, _ delta: CGFloat) {
@@ -133,13 +143,13 @@ final class AppState {
         defer { isDraggingLine = false }
 
         // 首次拖拽: 切换到自定义模式,快照当前线坐标
-        if !params.isCustomMode {
+        if !isCustomMode {
             let snap = GridModel.snapshotLines(
                 imageWidth: imageWidth, imageHeight: imageHeight, params: params
             )
             params.customColLines = snap.colLines
             params.customRowLines = snap.rowLines
-            params.isCustomMode = true
+            isCustomMode = true
         }
 
         switch target {
@@ -200,6 +210,7 @@ final class AppState {
     // MARK: - 导出
 
     func triggerExport() {
+        updateCropRects()  // 确保 cropRects 是最新的
         guard let cgImage, !cropRects.isEmpty else { return }
         exportCompleteMessage = nil
         errorMessage = nil

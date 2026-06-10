@@ -2,15 +2,27 @@ import Foundation
 
 struct GridModel {
 
-    static func compute(imageWidth: Int, imageHeight: Int, params: GridParams) -> [CropRect] {
-        if params.isCustomMode && !params.customColLines.isEmpty && !params.customRowLines.isEmpty {
-            return computeCustom(params: params)
+    static func compute(imageWidth: Int, imageHeight: Int, params: GridParams,
+                        isCustomMode: Bool = false,
+                        marginLineWidth: Double = 1.5, innerLineWidth: Double = 1.5) -> [CropRect] {
+        let rects: [CropRect]
+        let rows: Int, cols: Int
+
+        if isCustomMode && !params.customColLines.isEmpty && !params.customRowLines.isEmpty {
+            cols = params.customColLines.count - 1
+            rows = params.customRowLines.count - 1
+            rects = computeCustom(params: params, cols: cols, rows: rows)
+        } else {
+            (rects, rows, cols) = computeUniform(imageWidth: imageWidth, imageHeight: imageHeight, params: params)
         }
-        return computeUniform(imageWidth: imageWidth, imageHeight: imageHeight, params: params)
+
+        guard rows > 0, cols > 0 else { return rects }
+        return shrink(rects, rows: rows, cols: cols,
+                      marginLineWidth: marginLineWidth, innerLineWidth: innerLineWidth)
     }
 
     /// 统一网格模式
-    private static func computeUniform(imageWidth: Int, imageHeight: Int, params: GridParams) -> [CropRect] {
+    private static func computeUniform(imageWidth: Int, imageHeight: Int, params: GridParams) -> ([CropRect], Int, Int) {
         let ml = params.marginLeft
         let mr = params.marginRight
         let mt = params.marginTop
@@ -43,15 +55,11 @@ struct GridModel {
                 rects.append(CropRect(x: x, y: y, width: tileW, height: tileH))
             }
         }
-        return rects
+        return (rects, rows, cols)
     }
 
     /// 自定义线坐标模式: 每根线独立
-    private static func computeCustom(params: GridParams) -> [CropRect] {
-        let cols = params.customColLines.count - 1
-        let rows = params.customRowLines.count - 1
-        guard cols > 0, rows > 0 else { return [] }
-
+    private static func computeCustom(params: GridParams, cols: Int, rows: Int) -> [CropRect] {
         var rects: [CropRect] = []
         for r in 0..<rows {
             for c in 0..<cols {
@@ -63,6 +71,33 @@ struct GridModel {
             }
         }
         return rects
+    }
+
+    // MARK: - 线条收缩
+
+    /// 根据线宽向内收缩每个切块。边缘线用 marginLineWidth，内部线用 innerLineWidth。
+    /// 每条线中心在边界上，向两侧各占一半线宽 — 相邻两块各退让 lineWidth/2。
+    private static func shrink(_ rects: [CropRect], rows: Int, cols: Int,
+                               marginLineWidth: Double, innerLineWidth: Double) -> [CropRect] {
+        let mw2 = Int((marginLineWidth / 2).rounded(.down))
+        let iw2 = Int((innerLineWidth / 2).rounded(.down))
+
+        var shrunk: [CropRect] = []
+        for (i, rect) in rects.enumerated() {
+            let r = i / cols
+            let c = i % cols
+            let topTrim = (r == 0) ? mw2 : iw2
+            let botTrim = (r == rows - 1) ? mw2 : iw2
+            let leftTrim = (c == 0) ? mw2 : iw2
+            let rightTrim = (c == cols - 1) ? mw2 : iw2
+
+            let nx = rect.x + leftTrim
+            let ny = rect.y + topTrim
+            let nw = max(1, rect.width - leftTrim - rightTrim)
+            let nh = max(1, rect.height - topTrim - botTrim)
+            shrunk.append(CropRect(x: nx, y: ny, width: nw, height: nh))
+        }
+        return shrunk
     }
 
     /// 从 params 生成当前网格线的坐标(供切换自定义模式时快照)
