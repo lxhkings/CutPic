@@ -57,6 +57,16 @@ final class AppState {
     var errorMessage: String?
     var exportCompleteMessage: String?
 
+    // 导出设置(会话内有效, 不持久化)
+    var exportFormat: ExportFormat = .jpeg
+    var exportJpegQuality: Double = 0.8
+    var exportLimitWidth: Bool = true
+    var exportMaxWidth: Int = 1080
+
+    var effectiveMaxWidth: Int? {
+        exportLimitWidth ? exportMaxWidth : nil
+    }
+
     // 记录每个模式的上次参数,切换模式时恢复
     var savedRowColRows: Int = 3
     var savedRowColCols: Int = 3
@@ -297,10 +307,12 @@ final class AppState {
             let urls: [URL]
             if editMode == .freeform {
                 urls = try Exporter.exportSequential(
-                    cgImage: cgImage, rects: freeformBoxes, to: dirURL, baseName: "export")
+                    cgImage: cgImage, rects: freeformBoxes, to: dirURL, baseName: "export",
+                    format: exportFormat, quality: exportJpegQuality, maxWidth: effectiveMaxWidth)
             } else {
                 urls = try Exporter.export(
-                    cgImage: cgImage, tiles: buildTileExports(), to: dirURL, baseName: "export")
+                    cgImage: cgImage, tiles: buildTileExports(), to: dirURL, baseName: "export",
+                    format: exportFormat, quality: exportJpegQuality, maxWidth: effectiveMaxWidth)
             }
             exportCompleteMessage = "已导出 \(urls.count) 块到 \(dirURL.path)"
             NSWorkspace.shared.open(dirURL)
